@@ -4,7 +4,7 @@ export type Localized<T = string> = Record<Locale, T>
 
 export const profile = {
   name: 'Gustavo Nicacio Aydelkop',
-  email: 'gustavo.aydelkop@gmail.com',
+  email: 'gustavo@aydelkop.dev',
   github: 'https://github.com/G-Nicacio',
   linkedin: 'https://www.linkedin.com/in/gustavo-nicacio-aydelkop-82915a212/',
   school: 'Insper Instituto de Ensino e Pesquisa',
