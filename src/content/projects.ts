@@ -33,7 +33,7 @@ export type Project = {
 }
 
 const github = { 'pt-BR': 'Código no GitHub', en: 'Code on GitHub' }
-const team = { 'pt-BR': 'Projeto acadêmico em equipe (Capstone)', en: 'Academic team project (Capstone)' }
+const team = { 'pt-BR': 'Projeto acadêmico em equipe', en: 'Academic team project' }
 const individual = { 'pt-BR': 'Projeto acadêmico individual', en: 'Individual academic project' }
 
 export const projects: Project[] = [
