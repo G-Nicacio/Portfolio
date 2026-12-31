@@ -5,7 +5,8 @@ import vercel from './vercel.json' with { type: 'json' }
 
 export default defineConfig({
   plugins: [react(), tailwind()],
-  build: { assetsInlineLimit: 0 },
+  envPrefix: [],
+  build: { assetsInlineLimit: 0, sourcemap: false },
   preview: {
     headers: Object.fromEntries(vercel.headers[0].headers.map(({ key, value }) => [key, value])),
   },

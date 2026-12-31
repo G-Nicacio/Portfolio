@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@playwright/test'
-import { resumes } from '../src/content/profile'
+import { copy, profile, resumes } from '../src/content/profile'
 import { routePath, siteRoutes } from '../src/routes'
 
 test('switching languages resets homepage anchors, preserves projects and remembers the preference', async ({ page }) => {
@@ -88,14 +88,36 @@ test.describe('mobile navigation', () => {
     await navigation.getByRole('link', { name: 'Contato' }).tap()
     await expect(page).toHaveURL(/#contato$/)
     await expect(navigation).toBeHidden()
-    await expect(page.getByRole('link', { name: /gustavo\.aydelkop@gmail\.com/ })).toHaveAttribute('href', /^mailto:/)
+    const emailLink = page.getByRole('link', { name: `${profile.email} · ${copy['pt-BR'].sendEmail}`, exact: true })
+    await expect(emailLink).toHaveAttribute('href', `mailto:${profile.email}`)
   })
 })
 
-test('all production pages render with working internal links and local assets', async ({ page, request, baseURL }) => {
+test('all production pages render with working internal links and local assets', async ({ page, request, baseURL, browserName }) => {
   const errors: string[] = []
+  const cspViolations: string[] = []
+  const externalOrigins = new Set<string>()
+  await page.exposeFunction('recordPortfolioCspViolation', (directive: string) => {
+    cspViolations.push(directive)
+  })
+  await page.addInitScript(() => {
+    const browser = window as typeof window & { recordPortfolioCspViolation: (directive: string) => Promise<void> }
+    document.addEventListener('securitypolicyviolation', (event) => {
+      void browser.recordPortfolioCspViolation(event.effectiveDirective)
+    })
+  })
+  await page.route('**/*', (route) => {
+    const origin = new URL(route.request().url()).origin
+    if (origin === baseURL) return route.continue()
+    externalOrigins.add(origin)
+    return route.abort()
+  })
   page.on('pageerror', (error) => errors.push(error.message))
   page.on('console', (message) => {
+    // Firefox can warn about an early layout from Playwright's debugger, not the page.
+    if (browserName === 'firefox' && message.type() === 'warning'
+      && message.location().url === 'debugger eval code'
+      && message.text().includes('Layout was forced before the page was fully loaded.')) return
     if (['error', 'warning'].includes(message.type())) errors.push(message.text().slice(0, 350))
   })
   page.on('response', (response) => {
@@ -108,6 +130,7 @@ test('all production pages render with working internal links and local assets',
     expect(response?.headers()['content-security-policy']).toContain("script-src 'self'")
     await expect(page.locator('html')).toHaveAttribute('lang', route.locale)
     await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1)
+    await expect(page.locator('iframe, object, embed, form, style, [style], script:not([src]):not([type="application/ld+json"])')).toHaveCount(0)
     await expect(page.locator('meta[property="og:locale"]')).toHaveAttribute('content', route.locale === 'en' ? 'en_US' : 'pt_BR')
     const title = await page.title()
     expect(title).toContain(route.kind === 'project' ? route.project.title[route.locale] : 'Gustavo Nicacio Aydelkop')
@@ -119,6 +142,16 @@ test('all production pages render with working internal links and local assets',
         return url.origin === origin ? [url.pathname + url.hash] : []
       }), baseURL)
     references.forEach((href) => internal.add(href))
+    const unsafeLinks = await page.locator('a[href]').evaluateAll((elements) => elements
+      .map((element) => element as HTMLAnchorElement)
+      .filter((link) => {
+        if (link.protocol === 'mailto:') return false
+        if (link.origin === location.origin) return link.protocol !== location.protocol
+        return link.protocol !== 'https:' || link.target !== '_blank'
+          || !link.relList.contains('noopener') || !link.relList.contains('noreferrer')
+      })
+      .map((link) => link.protocol))
+    expect(unsafeLinks).toEqual([])
     for (const image of await page.locator('img').all()) {
       await image.scrollIntoViewIfNeeded()
       await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBeGreaterThan(0)
@@ -130,6 +163,17 @@ test('all production pages render with working internal links and local assets',
     expect(response.ok(), href).toBe(true)
     if (hash) expect(await response.text(), href).toContain(`id="${hash}"`)
   }
+  await page.goto('/')
+  await page.evaluate(() => document.fonts.ready)
+  await page.getByRole('button', { name: 'Alternar tema' }).click()
+  await Promise.all([
+    page.waitForURL('/en/', { waitUntil: 'load' }),
+    page.getByRole('link', { name: 'EN · English', exact: true }).click(),
+  ])
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en')
+  expect(cspViolations).toEqual([])
+  expect([...externalOrigins]).toEqual([])
   expect(errors).toEqual([])
 })
 
@@ -145,8 +189,12 @@ for (const width of [1440, 1280, 768, 390, 320]) {
 }
 
 test('keyboard skip link, reduced motion and WCAG AA automated checks', async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
   await page.goto('/')
+  const projectLink = page.getByRole('link', { name: copy['pt-BR'].viewProjects, exact: true })
+  await expect(projectLink).toHaveCSS('transition-property', 'background-color, border-color')
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await expect(projectLink).toHaveCSS('transition-property', 'none')
   await page.keyboard.press('Tab')
   await expect(page.getByRole('link', { name: 'Pular para o conteúdo' })).toBeFocused()
   await page.keyboard.press('Enter')
@@ -209,8 +257,8 @@ test('SEO uses the configured public origin when available', async ({ page, requ
   await expect(page.locator('meta[property="og:image"]')).toHaveAttribute('content', `${origin}/media/share-en.png`)
 })
 
-test('prerendered content is readable without JavaScript', async ({ browser }) => {
-  const page = await browser.newPage({ javaScriptEnabled: false, baseURL: 'http://127.0.0.1:4173' })
+test('prerendered content is readable without JavaScript', async ({ browser, baseURL }) => {
+  const page = await browser.newPage({ javaScriptEnabled: false, baseURL })
   await page.goto('/en/projects/privacy-inspector/')
   await expect(page.getByRole('heading', { name: 'Privacy Inspector', exact: true })).toBeVisible()
   await page.getByRole('link', { name: 'Back to projects' }).click()

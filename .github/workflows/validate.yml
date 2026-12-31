@@ -13,20 +13,36 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version-file: .nvmrc
           cache: npm
-      - run: npm ci
+      - name: Instalar Gitleaks com checksum fixado
+        env:
+          GITLEAKS_VERSION: '8.30.0'
+          GITLEAKS_SHA256: '79a3ab579b53f71efd634f3aaf7e04a0fa0cf206b7ed434638d1547a2470a66e'
+        run: |
+          archive="$RUNNER_TEMP/gitleaks.tar.gz"
+          url="https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl --proto '=https' --fail --silent --show-error --location --max-time 90 --output "$archive" "$url"
+          printf '%s  %s\n' "$GITLEAKS_SHA256" "$archive" | sha256sum --check --status
+          tar -xzf "$archive" -C "$RUNNER_TEMP" gitleaks
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Verificar histórico Git
+        run: gitleaks git --log-opts='--all --full-history' --redact=100 --no-banner .
+      - run: npm ci --no-audit
+      - run: npm audit --audit-level=high
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test
       - run: npm run build
         env:
           SITE_URL: https://example.com
+      - name: Verificar segredos no bundle de produção
+        run: gitleaks dir --redact=100 --no-banner dist
       - run: npx playwright install --with-deps chromium firefox
       - run: npm run test:e2e
-      - run: npm audit --audit-level=high

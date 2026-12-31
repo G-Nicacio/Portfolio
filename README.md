@@ -29,6 +29,10 @@ O Playwright testa a saída em `dist/` com os mesmos cabeçalhos definidos para 
 
 O workflow `.github/workflows/validate.yml` instala o lockfile, executa as verificações e valida o build com uma origem de exemplo em PRs e pushes na branch `main`.
 
+## Segurança
+
+O build verifica os arquivos autorizados para publicação. O workflow audita as dependências e usa Gitleaks no histórico e em `dist/`. Os testes de navegador iniciam uma prévia isolada para verificar a CSP aplicada. Use `npm run security:http` para verificar cabeçalhos e respostas HTTP nos domínios do portfólio. Consulte a [política de reporte](SECURITY.md) e o [relatório técnico](docs/security-hardening.md).
+
 ## Estrutura
 
 | Arquivo ou diretório | Conteúdo |
